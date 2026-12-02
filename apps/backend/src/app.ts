@@ -1,38 +1,50 @@
-import express, { Request, Response, NextFunction } from 'express';
+import express, { type Express } from 'express';
+import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
+import {
+  createCorsMiddleware,
+  securityHeadersMiddleware,
+} from './middleware/security.middleware.js';
+import { createHealthRouter } from './routes/health.routes.js';
+import { createShareRouter } from './routes/share.routes.js';
+import { createUploadRouter } from './routes/upload.routes.js';
+import type { FileRepository } from './services/file.repository.js';
+import type { StorageService } from './services/storage.service.js';
+import type { UploadService } from './services/upload.service.js';
 
-const app = express();
+export interface AppDependencies {
+  uploadService?: UploadService;
+  fileRepository?: FileRepository;
+  storageService?: StorageService;
+}
 
-// Parse JSON request bodies
-app.use(express.json());
+export function createApp(deps: AppDependencies = {}): Express {
+  const app = express();
 
-// Health check endpoint
-app.get('/api/health', (req: Request, res: Response) => {
-  res.status(200).json({
-    status: 'ok',
-    service: 'vaultdrop-api',
-    timestamp: new Date().toISOString()
-  });
-});
+  app.disable('x-powered-by');
 
-// 404 Not Found Handler
-app.use((req: Request, res: Response) => {
-  res.status(404).json({
-    error: {
-      code: 'NOT_FOUND',
-      message: `Cannot ${req.method} ${req.path}`
-    }
-  });
-});
+  // Security headers & CORS
+  app.use(securityHeadersMiddleware);
+  app.use(createCorsMiddleware());
 
-// Centralized Error Handler
-app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-  console.error('[Error]:', err.message);
-  res.status(500).json({
-    error: {
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'An unexpected internal error occurred'
-    }
-  });
-});
+  // Parse JSON request bodies
+  app.use(express.json({ limit: '1mb' }));
 
+  // Note: Local uploads directory is NEVER exposed via express.static()
+
+  // API Routes
+  app.use('/api/health', createHealthRouter());
+  app.use('/api/upload', createUploadRouter(deps.uploadService, deps.storageService));
+  app.use('/api/share', createShareRouter(deps.fileRepository));
+
+  // Member 2 Integration Point:
+  // Mount download & unlock routes here (e.g. app.use('/api/share', createDownloadRouter(...)))
+
+  // 404 Not Found & Centralized Error Handler
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}
+
+const app = createApp();
 export default app;

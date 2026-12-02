@@ -9,11 +9,14 @@ build/
 *.db
 *.db-journal
 /uploads/
+apps/backend/uploads/*
+!apps/backend/uploads/.gitkeep
 
 # Environment variables & secrets
 .env
 .env.local
 *.env
+!.env.example
 
 # Operating system / Editor junk
 .DS_Store

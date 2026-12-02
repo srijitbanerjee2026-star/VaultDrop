@@ -6,20 +6,34 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "db:generate": "node scripts/drizzle-kit.mjs generate",
+    "db:migrate": "node scripts/drizzle-kit.mjs migrate",
+    "db:push": "node scripts/drizzle-kit.mjs push",
+    "db:studio": "node scripts/drizzle-kit.mjs studio"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "^0.45.4",
     "express": "^4.21.2",
+    "multer": "^2.5.0",
     "node-cron": "^4.6.0",
+    "postgres": "^4.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
+    "@types/cors": "^2.8.19",
     "@types/express": "^5.0.0",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.10.0",
     "@types/node-cron": "^3.0.11",
     "@types/supertest": "^7.2.1",
+    "drizzle-kit": "^0.31.11",
     "supertest": "^7.3.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
