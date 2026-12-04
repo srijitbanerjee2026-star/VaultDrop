@@ -1,0 +1,30 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repo.
+# Needs a paid instance type because persistent disks are not available on the free plan.
+services:
+  - type: web
+    name: vaultdrop
+    runtime: docker
+    plan: starter
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    numInstances: 1 # local-disk storage + in-memory rate limits => exactly one instance
+    disk:
+      name: vaultdrop-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: UPLOAD_DIR
+        value: /data/uploads
+      - key: DB_AUTO_MIGRATE
+        value: 'true'
+      - key: TRUST_PROXY
+        value: '1'
+      - key: MAX_FILE_SIZE_BYTES
+        value: '104857600'
+      - key: DATABASE_URL
+        sync: false # paste your Supabase connection string in the dashboard
+      - key: DOWNLOAD_TICKET_SECRET
+        generateValue: true

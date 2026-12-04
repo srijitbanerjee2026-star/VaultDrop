@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * VaultDrop design tokens — "Obsidian + Acid Lime".
+ * Components use the `vault-*` Tailwind colours, which read these RGB channels, so the `dark`
+ * class on <html> re-themes everything. Dark is the signature theme; light is its "bone" counterpart.
+ *
+ * Lime rules: lime is a FILL (buttons, progress, active/selected states, focus in dark mode).
+ * Small lime text is only used on dark surfaces; on light surfaces `accent-ink` (deep olive) is used instead.
+ */
+@layer base {
+  :root {
+    color-scheme: light;
+    --vd-bg: 244 243 236; /* bone */
+    --vd-surface: 252 252 247;
+    --vd-elevated: 234 233 223;
+    --vd-ink: 22 24 19;
+    --vd-muted-fg: 88 92 80; /* 6.4:1 on bg */
+    --vd-border: 219 218 205;
+    --vd-strong: 186 187 170;
+    --vd-accent: 196 243 107; /* #C4F36B */
+    --vd-accent-hover: 178 230 79;
+    --vd-accent-fg: 16 18 15; /* text on lime: 15:1 */
+    --vd-accent-soft: 236 247 207;
+    --vd-accent-ink: 70 98 12; /* olive for small accent text on light: 6.9:1 */
+    --vd-focus: 22 24 19;
+    --vd-grid: 22 24 19;
+    --vd-shadow: 40 44 30;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --vd-bg: 16 18 15; /* #10120F */
+    --vd-surface: 27 31 25; /* #1B1F19 */
+    --vd-elevated: 41 47 37; /* #292F25 */
+    --vd-ink: 242 241 233; /* #F2F1E9 */
+    --vd-muted-fg: 154 157 145; /* #9A9D91 — 6.9:1 on bg */
+    --vd-border: 52 59 44; /* #343B2C */
+    --vd-strong: 78 88 66;
+    --vd-accent: 196 243 107; /* #C4F36B */
+    --vd-accent-hover: 214 248 150;
+    --vd-accent-fg: 16 18 15;
+    --vd-accent-soft: 37 46 27;
+    --vd-accent-ink: 196 243 107; /* lime text is fine on obsidian: 13:1 */
+    --vd-focus: 196 243 107;
+    --vd-grid: 242 241 233;
+    --vd-shadow: 0 0 0;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  * {
+    /* focus rings leave a gap in the page colour, not white, in both themes */
+    --tw-ring-offset-color: rgb(var(--vd-bg));
+  }
+  body {
+    @apply bg-vault-bg font-sans text-vault-navy antialiased;
+    font-feature-settings: 'ss01', 'cv11';
+  }
+  ::selection {
+    background: rgb(var(--vd-accent) / 0.85);
+    color: rgb(var(--vd-accent-fg));
+  }
+}
+
+@layer components {
+  /* Small technical label: monospace, uppercase, tracked. */
+  .eyebrow {
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-vault-slate;
+  }
+}
+
+/* Theme switch: animate colours only while toggling, never on first paint. */
+.theme-transition,
+.theme-transition * {
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
