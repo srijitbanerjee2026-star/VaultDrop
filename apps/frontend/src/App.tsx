@@ -1,48 +1,43 @@
-import React, { useState } from 'react';
-import { UploadPage } from './pages/UploadPage';
-import { SharePage } from './pages/SharePage';
+import { useEffect } from 'react';
+import { FileQuestion } from 'lucide-react';
+import { Layout, NarrowPage } from './components/Layout';
+import { StatusPanel } from './components/StatusPanel';
+import { Button } from './components/ui/Button';
 import { DownloadPage } from './pages/DownloadPage';
+import { FilesPage } from './pages/FilesPage';
+import { HomePage } from './pages/HomePage';
+import { SharePage } from './pages/SharePage';
+import { navigate, usePathname } from './lib/router';
+
+function route(path: string): { title: string; element: JSX.Element } {
+  if (path === '/') return { title: 'VaultDrop — temporary file sharing', element: <HomePage /> };
+  if (path === '/files') return { title: 'My shares · VaultDrop', element: <FilesPage /> };
+  let m = /^\/d\/([A-Za-z0-9_-]+)\/?$/.exec(path);
+  if (m) return { title: 'Download a file · VaultDrop', element: <DownloadPage key={m[1]} token={m[1]} /> };
+  m = /^\/s\/([0-9a-f-]{36})\/?$/.exec(path);
+  if (m) return { title: 'Link ready · VaultDrop', element: <SharePage key={m[1]} id={m[1]} /> };
+  return {
+    title: 'Page not found · VaultDrop',
+    element: (
+      <NarrowPage>
+        <StatusPanel
+          icon={<FileQuestion className="h-6 w-6" />}
+          tone="neutral"
+          title="Page not found"
+          action={<Button onClick={() => navigate('/')}>Go to VaultDrop</Button>}
+        >
+          The address may be mistyped.
+        </StatusPanel>
+      </NarrowPage>
+    ),
+  };
+}
 
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<'upload' | 'share' | 'download'>('upload');
-
-  return (
-    <div>
-      {/* Prototype Flow Switcher */}
-      <div className="bg-vault-navy text-white text-xs py-2.5 px-4 flex flex-col sm:flex-row items-center justify-between border-b border-slate-800 gap-2">
-        <span className="font-semibold text-slate-300">VaultDrop Flow Controller:</span>
-        <div className="flex space-x-2">
-          <button
-            onClick={() => setCurrentPage('upload')}
-            className={`px-3 py-1 rounded-md transition-all ${
-              currentPage === 'upload' ? 'bg-vault-accent text-white font-medium' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            1. Upload Page
-          </button>
-          <button
-            onClick={() => setCurrentPage('share')}
-            className={`px-3 py-1 rounded-md transition-all ${
-              currentPage === 'share' ? 'bg-vault-accent text-white font-medium' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            2. Share Link Page
-          </button>
-          <button
-            onClick={() => setCurrentPage('download')}
-            className={`px-3 py-1 rounded-md transition-all ${
-              currentPage === 'download' ? 'bg-vault-accent text-white font-medium' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            3. Recipient Download Page
-          </button>
-        </div>
-      </div>
-
-      {/* Active Page View */}
-      {currentPage === 'upload' && <UploadPage />}
-      {currentPage === 'share' && <SharePage onUploadAnother={() => setCurrentPage('upload')} />}
-      {currentPage === 'download' && <DownloadPage />}
-    </div>
-  );
+  const path = usePathname();
+  const { title, element } = route(path);
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  return <Layout>{element}</Layout>;
 }

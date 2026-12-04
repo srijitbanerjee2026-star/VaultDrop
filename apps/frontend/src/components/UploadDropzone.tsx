@@ -1,118 +1,105 @@
 import React, { useRef, useState } from 'react';
-import { UploadCloud, File, X, AlertCircle } from 'lucide-react';
+import { UploadCloud, X } from 'lucide-react';
+import { FileTile } from '../lib/fileIcon';
+import { formatBytes } from '../lib/format';
 
 interface UploadDropzoneProps {
   selectedFile: File | null;
   onFileSelect: (file: File | null) => void;
-  maxSizeBytes?: number;
+  maxSizeBytes: number;
+  blockedExtensions: string[];
+  disabled?: boolean;
 }
 
-export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
-  selectedFile,
-  onFileSelect,
-  maxSizeBytes = 50 * 1024 * 1024,
-}) => {
+/** Client-side checks are a convenience only — the server enforces size and type again. */
+function validate(file: File, maxSizeBytes: number, blocked: string[]): string | null {
+  if (file.size === 0) return 'This file is empty.';
+  if (file.size > maxSizeBytes) return `This file is ${formatBytes(file.size)}. The limit is ${formatBytes(maxSizeBytes)}.`;
+  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
+  if (ext && blocked.includes(ext)) return `.${ext} files can’t be shared because they can run code on the recipient’s computer.`;
+  return null;
+}
+
+export const UploadDropzone: React.FC<UploadDropzoneProps> = ({ selectedFile, onFileSelect, maxSizeBytes, blockedExtensions, disabled }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
-
-  const validateAndSetFile = (file: File) => {
-    setError(null);
-    if (file.size > maxSizeBytes) {
-      setError(`File size exceeds maximum allowed limit of ${formatBytes(maxSizeBytes)}.`);
-      return;
-    }
-    onFileSelect(file);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      validateAndSetFile(e.dataTransfer.files[0]);
-    }
-  };
-
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      validateAndSetFile(e.target.files[0]);
-    }
+  const pick = (file: File | undefined) => {
+    if (!file) return;
+    const problem = validate(file, maxSizeBytes, blockedExtensions);
+    setError(problem);
+    if (!problem) onFileSelect(file);
   };
 
   return (
-    <div className="w-full space-y-3">
+    <div className="space-y-2">
       <input
+        ref={inputRef}
         type="file"
-        ref={fileInputRef}
-        onChange={handleFileInputChange}
-        className="hidden"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(e) => {
+          pick(e.target.files?.[0]);
+          e.target.value = '';
+        }}
       />
 
       {!selectedFile ? (
-        <div
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
-          className={`border-2 border-dashed rounded-2xl p-10 sm:p-12 text-center cursor-pointer transition-all ${
-            isDragging
-              ? 'border-vault-accent bg-blue-50/60 scale-[1.01]'
-              : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/50'
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            pick(e.dataTransfer.files?.[0]);
+          }}
+          aria-describedby={error ? 'dropzone-error' : undefined}
+          className={`flex w-full flex-col items-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vault-focus focus-visible:ring-offset-2 ${
+            isDragging ? 'border-vault-accent bg-vault-accent-soft' : 'border-vault-strong bg-vault-bg/40 hover:border-vault-strong hover:bg-vault-muted/60'
           }`}
         >
-          <div className="w-14 h-14 rounded-2xl bg-blue-50 text-vault-accent flex items-center justify-center mx-auto mb-4 border border-blue-100/80 shadow-2xs">
-            <UploadCloud className="w-7 h-7" />
-          </div>
-          <h3 className="text-base font-bold text-vault-navy">
-            Click to upload <span className="font-normal text-vault-slate">or drag and drop</span>
-          </h3>
-          <p className="text-xs text-slate-400 mt-1.5">Maximum file size: 50MB</p>
-        </div>
+          <span className={`mb-3 flex h-11 w-11 items-center justify-center rounded-full border ${isDragging ? 'border-vault-accent/30 bg-vault-surface text-vault-accent-ink' : 'border-vault-border bg-vault-surface text-vault-slate'}`} aria-hidden="true">
+            <UploadCloud className="h-5 w-5" />
+          </span>
+          <span className="text-sm font-semibold text-vault-navy">
+            Choose a file <span className="font-normal text-vault-slate">or drag it here</span>
+          </span>
+          <span className="mt-1 text-xs text-vault-slate">Any file type except executables · up to {formatBytes(maxSizeBytes)}</span>
+        </button>
       ) : (
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 flex items-center justify-between shadow-2xs">
-          <div className="flex items-center space-x-3.5 overflow-hidden">
-            <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 shadow-2xs">
-              <File className="w-5 h-5 text-vault-accent" />
-            </div>
-            <div className="truncate space-y-0.5">
-              <p className="text-sm font-semibold text-vault-navy truncate">{selectedFile.name}</p>
-              <p className="text-xs text-vault-slate">{formatBytes(selectedFile.size)}</p>
-            </div>
+        <div className="flex items-center gap-3.5 rounded-2xl border border-vault-border bg-vault-bg/50 p-4">
+          <FileTile name={selectedFile.name} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-vault-navy" title={selectedFile.name}>
+              {selectedFile.name}
+            </p>
+            <p className="text-xs text-vault-slate">{formatBytes(selectedFile.size)}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => onFileSelect(null)}
-            className="p-2 hover:bg-slate-200/80 text-slate-400 hover:text-slate-600 rounded-xl transition-all"
-            title="Remove file"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!disabled && (
+            <button
+              type="button"
+              onClick={() => onFileSelect(null)}
+              aria-label={`Remove ${selectedFile.name}`}
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-vault-slate/70 hover:bg-vault-surface hover:text-vault-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vault-focus"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
 
       {error && (
-        <div className="flex items-center space-x-2.5 text-xs text-red-600 font-medium bg-red-50 p-3.5 rounded-xl border border-red-200">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <p id="dropzone-error" role="alert" className="text-xs font-medium text-red-700 dark:text-red-400">
+          {error}
+        </p>
       )}
     </div>
   );

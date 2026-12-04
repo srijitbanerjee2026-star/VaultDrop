@@ -1,217 +1,254 @@
-import React, { useState } from 'react';
-import { Shield, Download, Lock, Clock, AlertTriangle, FileText } from 'lucide-react';
-import { Card } from '../components/ui/Card';
+import { useRef, useState, type FormEvent } from 'react';
+import { AlertTriangle, Ban, CheckCircle2, Clock, Download, Loader2, Lock, ShieldAlert } from 'lucide-react';
+import { NarrowPage } from '../components/Layout';
+import { StatusPanel } from '../components/StatusPanel';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
-import { Badge } from '../components/ui/Badge';
+import { api, ApiError, startDownload, type ShareMetadata } from '../lib/api';
+import { FileTile } from '../lib/fileIcon';
+import { formatBytes, formatDateTime, formatRelative, plural } from '../lib/format';
+import { navigate } from '../lib/router';
+import { isUnavailable, useRetryingLoad } from '../lib/useRetry';
+import { useNow } from '../lib/useNow';
 
-type DownloadState = 'normal' | 'password_required' | 'expired' | 'limit_reached' | 'not_found';
-
-interface DownloadPageProps {
-  initialState?: DownloadState;
+interface FileInfo {
+  fileName: string;
+  sizeBytes: number;
 }
 
-export const DownloadPage: React.FC<DownloadPageProps> = ({ initialState = 'password_required' }) => {
-  const [viewState, setViewState] = useState<DownloadState>(initialState);
+export function DownloadPage({ token }: { token: string }) {
+  const { state, reload, setData } = useRetryingLoad(() => api.getShare(token), [token]);
   const [password, setPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState(0);
+  const [passwordError, setPasswordError] = useState<string>();
+  const [unlocked, setUnlocked] = useState<FileInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [fatal, setFatal] = useState<ApiError | null>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const now = useNow(15_000);
 
-  const mockFile = {
-    name: 'financial_report_q3.pdf',
-    size: '4.2 MB',
-    downloadsLeft: 2,
-    expiresIn: '42 minutes',
-  };
-
-  const handlePasswordSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordError('');
-
-    if (password !== 'vault123' && password.trim() !== '') {
-      setPasswordError('Incorrect password. Please try again.');
-      return;
+  const refresh = async () => {
+    try {
+      setData(await api.getShare(token));
+    } catch (e) {
+      if (!isUnavailable(e)) setFatal(e as ApiError);
     }
-
-    setViewState('normal');
   };
 
-  const handleStartDownload = () => {
-    setIsDownloading(true);
-    setDownloadProgress(0);
+  if (fatal) return <NarrowPage>{renderError(fatal, () => window.location.reload())}</NarrowPage>;
 
-    const interval = setInterval(() => {
-      setDownloadProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          setIsDownloading(false);
-          alert('Download completed successfully!');
-          return 100;
-        }
-        return prev + 25;
-      });
-    }, 250);
-  };
-
-  return (
-    <div className="min-h-screen bg-vault-bg text-vault-navy flex flex-col justify-between p-4 sm:p-6 lg:p-10">
-      {/* Header */}
-      <header className="max-w-2xl w-full mx-auto flex items-center justify-between py-4">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-vault-navy text-white flex items-center justify-center shadow-md">
-            <Shield className="w-5 h-5 text-vault-accent" />
-          </div>
-          <span className="text-xl font-bold tracking-tight">VaultDrop</span>
-        </div>
-
-        {/* State Switcher for Verification */}
-        <select
-          value={viewState}
-          onChange={(e) => setViewState(e.target.value as DownloadState)}
-          className="text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-600 shadow-2xs focus:outline-none"
-        >
-          <option value="password_required">Test View: Password Protected</option>
-          <option value="normal">Test View: Ready for Download</option>
-          <option value="expired">Test View: Link Expired</option>
-          <option value="limit_reached">Test View: Download Limit Reached</option>
-          <option value="not_found">Test View: File Not Found</option>
-        </select>
-      </header>
-
-      {/* Main Container */}
-      <main className="max-w-2xl w-full mx-auto my-auto py-6">
-        <Card className="p-6 sm:p-8 space-y-7 shadow-md border-slate-200/90">
-          {/* STATE 1: EXPIRED LINK */}
-          {viewState === 'expired' && (
-            <div className="text-center space-y-4 py-4">
-              <div className="w-14 h-14 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200 shadow-2xs">
-                <Clock className="w-7 h-7" />
-              </div>
-              <div className="space-y-1.5">
-                <h1 className="text-2xl font-bold text-vault-navy">Share Link Expired</h1>
-                <p className="text-sm text-vault-slate max-w-md mx-auto">
-                  This shared link has passed its expiration time limit and its contents have been securely deleted.
-                </p>
-              </div>
-              <Badge variant="warning">Time Exceeded</Badge>
+  if (state.status === 'loading' || (state.status === 'error' && state.waiting)) {
+    return (
+      <NarrowPage>
+        <Card className="p-6 sm:p-8" aria-busy="true">
+          {state.status === 'error' ? (
+            <div className="flex items-center gap-3 text-sm text-vault-slate" role="status">
+              <Loader2 className="h-4 w-4 animate-spin text-vault-accent-ink" aria-hidden="true" />
+              Waiting for the VaultDrop server…
             </div>
-          )}
-
-          {/* STATE 2: DOWNLOAD LIMIT REACHED */}
-          {viewState === 'limit_reached' && (
-            <div className="text-center space-y-4 py-4">
-              <div className="w-14 h-14 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto border border-red-200 shadow-2xs">
-                <AlertTriangle className="w-7 h-7" />
-              </div>
-              <div className="space-y-1.5">
-                <h1 className="text-2xl font-bold text-vault-navy">Download Limit Exhausted</h1>
-                <p className="text-sm text-vault-slate max-w-md mx-auto">
-                  This file has reached the maximum number of downloads permitted by the sender.
-                </p>
-              </div>
-              <Badge variant="danger">0 Downloads Remaining</Badge>
-            </div>
-          )}
-
-          {/* STATE 3: FILE NOT FOUND */}
-          {viewState === 'not_found' && (
-            <div className="text-center space-y-4 py-4">
-              <div className="w-14 h-14 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mx-auto border border-slate-200 shadow-2xs">
-                <AlertTriangle className="w-7 h-7" />
-              </div>
-              <div className="space-y-1.5">
-                <h1 className="text-2xl font-bold text-vault-navy">File Unavailable</h1>
-                <p className="text-sm text-vault-slate max-w-md mx-auto">
-                  The link you are trying to access does not exist or was removed by the sender.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* STATE 4: PASSWORD ENTRY REQUIRED */}
-          {viewState === 'password_required' && (
-            <form onSubmit={handlePasswordSubmit} className="space-y-6">
-              <div className="text-center space-y-2">
-                <div className="w-14 h-14 rounded-full bg-blue-50 text-vault-accent flex items-center justify-center mx-auto border border-blue-200/80 shadow-2xs">
-                  <Lock className="w-7 h-7" />
-                </div>
-                <h1 className="text-2xl font-bold text-vault-navy">Password Protected File</h1>
-                <p className="text-sm text-vault-slate">Enter the access passphrase provided by the sender.</p>
-              </div>
-
-              <Input
-                isPassword
-                label="Passphrase"
-                placeholder="Enter password"
-                value={password}
-                error={passwordError}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-
-              <Button type="submit" className="w-full py-3.5 text-base font-semibold">
-                Unlock File
-              </Button>
-            </form>
-          )}
-
-          {/* STATE 5: READY FOR DOWNLOAD */}
-          {viewState === 'normal' && (
-            <div className="space-y-6">
-              <div className="flex items-center space-x-4 p-5 bg-slate-50 border border-slate-200 rounded-2xl shadow-2xs">
-                <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-vault-accent shrink-0 shadow-2xs">
-                  <FileText className="w-6 h-6" />
-                </div>
-                <div className="truncate space-y-0.5">
-                  <h2 className="text-base font-bold text-vault-navy truncate">{mockFile.name}</h2>
-                  <p className="text-xs text-vault-slate">{mockFile.size}</p>
+          ) : (
+            <div className="animate-pulse space-y-5" aria-label="Loading share">
+              <div className="h-4 w-40 rounded bg-vault-muted" />
+              <div className="flex items-center gap-4">
+                <div className="h-14 w-14 rounded-xl bg-vault-muted" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 w-2/3 rounded bg-vault-muted" />
+                  <div className="h-3 w-1/4 rounded bg-vault-muted" />
                 </div>
               </div>
-
-              <div className="grid sm:grid-cols-2 gap-3 text-xs sm:text-sm bg-white p-4 border border-slate-100 rounded-xl">
-                <div className="flex items-center space-x-2 text-slate-600">
-                  <Clock className="w-4 h-4 text-vault-accent" />
-                  <span>Expires in: <strong className="text-vault-navy">{mockFile.expiresIn}</strong></span>
-                </div>
-                <div className="flex items-center space-x-2 text-slate-600">
-                  <Download className="w-4 h-4 text-vault-accent" />
-                  <span>Remaining: <strong className="text-vault-navy">{mockFile.downloadsLeft} downloads</strong></span>
-                </div>
-              </div>
-
-              {isDownloading && (
-                <div className="space-y-2">
-                  <div className="flex justify-between text-xs font-semibold">
-                    <span className="text-slate-600">Decrypting & Downloading...</span>
-                    <span className="text-vault-accent font-bold">{downloadProgress}%</span>
-                  </div>
-                  <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
-                    <div
-                      className="bg-vault-accent h-2.5 rounded-full transition-all duration-200"
-                      style={{ width: `${downloadProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <Button
-                className="w-full py-3.5 text-base font-semibold"
-                disabled={isDownloading}
-                isLoading={isDownloading}
-                onClick={handleStartDownload}
-              >
-                <Download className="w-4 h-4 mr-2" />
-                Download Secure File
-              </Button>
+              <div className="h-12 rounded-xl bg-vault-muted" />
             </div>
           )}
         </Card>
-      </main>
+      </NarrowPage>
+    );
+  }
 
-      {/* Footer */}
-      <footer className="text-center text-xs text-slate-400 py-4">
-        VaultDrop &copy; {new Date().getFullYear()} — Secure, zero-retention temporary storage.
-      </footer>
-    </div>
+  if (state.status === 'error') return <NarrowPage>{renderError(state.error, reload)}</NarrowPage>;
+
+  const meta: ShareMetadata = state.data;
+  const info: FileInfo | null = unlocked ?? (meta.fileName ? { fileName: meta.fileName, sizeBytes: meta.sizeBytes ?? 0 } : null);
+  const locked = meta.requiresPassword && !unlocked;
+  const minutesLeft = (new Date(meta.expiresAt).getTime() - now) / 60_000;
+
+  const download = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (busy) return;
+    if (meta.requiresPassword && !password) {
+      setPasswordError('Enter the password the sender gave you.');
+      passwordRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setPasswordError(undefined);
+    setNotice(null);
+    try {
+      const grant = await api.requestAccess(token, meta.requiresPassword ? password : undefined);
+      setUnlocked({ fileName: grant.fileName, sizeBytes: grant.sizeBytes });
+      startDownload(grant.downloadUrl);
+      setStarted(true);
+      // Refresh the remaining count once the browser has had a moment to begin the transfer.
+      window.setTimeout(() => void refresh(), 2500);
+    } catch (err) {
+      const apiErr = err as ApiError;
+      if (apiErr.code === 'INVALID_PASSWORD') {
+        setPasswordError('That password isn’t correct. Check with the sender and try again.');
+        passwordRef.current?.select();
+      } else if (apiErr.code === 'RATE_LIMITED') {
+        const mins = Math.max(1, Math.ceil((apiErr.retryAfter ?? 60) / 60));
+        setNotice(`Too many incorrect attempts. For security, try again in ${plural(mins, 'minute')}.`);
+      } else if (apiErr.status === 404 || apiErr.status === 410) {
+        setFatal(apiErr);
+      } else {
+        setNotice(apiErr.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <NarrowPage>
+      <Card className="overflow-hidden">
+        <div className="px-6 pb-6 pt-7 sm:px-8">
+          <p className="eyebrow">Shared with you</p>
+
+          {locked ? (
+            <div className="mt-4 flex items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-vault-border bg-vault-bg text-vault-accent-ink" aria-hidden="true">
+                <Lock className="h-6 w-6" strokeWidth={1.75} />
+              </div>
+              <div>
+                <h1 className="text-lg font-semibold tracking-tight text-vault-navy">Password-protected file</h1>
+                <p className="text-sm text-vault-slate">Enter the password to see the file and download it.</p>
+              </div>
+            </div>
+          ) : (
+            info && (
+              <div className="mt-4 flex items-center gap-4">
+                <FileTile name={info.fileName} size="lg" />
+                <div className="min-w-0">
+                  <h1 className="truncate text-lg font-semibold tracking-tight text-vault-navy" title={info.fileName}>
+                    {info.fileName}
+                  </h1>
+                  <p className="text-sm text-vault-slate">{formatBytes(info.sizeBytes)}</p>
+                </div>
+              </div>
+            )
+          )}
+        </div>
+
+        <dl className="grid grid-cols-2 border-y border-vault-border bg-vault-bg/60 text-sm">
+          <div className="border-r border-vault-border px-6 py-3.5 sm:px-8">
+            <dt className="flex items-center gap-1.5 text-xs text-vault-slate">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Expires
+            </dt>
+            <dd className={`mt-0.5 font-medium ${minutesLeft < 15 ? 'text-amber-700 dark:text-amber-300' : 'text-vault-navy'}`} title={formatDateTime(meta.expiresAt)}>
+              {formatRelative(meta.expiresAt, now)}
+            </dd>
+          </div>
+          <div className="px-6 py-3.5 sm:px-8">
+            <dt className="flex items-center gap-1.5 text-xs text-vault-slate">
+              <Download className="h-3.5 w-3.5" aria-hidden="true" /> Downloads left
+            </dt>
+            <dd className="mt-0.5 font-medium tabular-nums text-vault-navy">
+              {meta.downloadsRemaining} <span className="font-normal text-vault-slate">of {meta.maxDownloads}</span>
+            </dd>
+          </div>
+        </dl>
+
+        <form onSubmit={download} className="space-y-4 px-6 py-6 sm:px-8" noValidate>
+          {locked && (
+            <Input
+              ref={passwordRef}
+              label="Password"
+              isPassword
+              autoComplete="off"
+              autoFocus
+              value={password}
+              error={passwordError}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+
+          {notice && (
+            <div role="alert" className="flex gap-2.5 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              {notice}
+            </div>
+          )}
+
+          {started && (
+            <div role="status" className="flex gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Your download has started — check your browser’s downloads. If it’s interrupted, it won’t count against the limit.
+              </span>
+            </div>
+          )}
+
+          {meta.downloadsRemaining > 0 ? (
+            <Button type="submit" size="lg" className="w-full" isLoading={busy} loadingText={locked ? 'Checking password…' : 'Preparing download…'}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {locked ? 'Unlock and download' : started ? 'Download again' : `Download${info ? ` (${formatBytes(info.sizeBytes)})` : ''}`}
+            </Button>
+          ) : (
+            <p className="rounded-xl border border-vault-border bg-vault-bg px-4 py-3 text-center text-sm text-vault-slate">
+              That was the last download for this link.
+            </p>
+          )}
+          {started && meta.downloadsRemaining > 0 && (
+            <p className="text-center text-xs text-vault-slate">Downloading again uses one of the {meta.downloadsRemaining} remaining.</p>
+          )}
+        </form>
+      </Card>
+      <p className="mt-5 text-center text-xs text-vault-slate">
+        Only download files from people you trust. VaultDrop doesn’t scan files for malware.
+      </p>
+    </NarrowPage>
   );
-};
+}
+
+function renderError(error: ApiError, retry: () => void) {
+  const home = <Button onClick={() => navigate('/')}>Send a file of your own</Button>;
+  switch (error.code) {
+    case 'EXPIRED':
+      return (
+        <StatusPanel icon={<Clock className="h-6 w-6" />} tone="warning" title="This link has expired" action={home}>
+          The time limit the sender chose has passed, and the file has been deleted from the server. Ask the sender to share it again.
+        </StatusPanel>
+      );
+    case 'LIMIT_EXHAUSTED':
+      return (
+        <StatusPanel icon={<Download className="h-6 w-6" />} tone="warning" title="No downloads left" action={home}>
+          This file was downloaded as many times as the sender allowed, so it’s no longer available. Ask the sender to share it again.
+        </StatusPanel>
+      );
+    case 'REVOKED':
+      return (
+        <StatusPanel icon={<Ban className="h-6 w-6" />} tone="neutral" title="The sender deleted this file" action={home}>
+          This link was turned off by the person who shared it.
+        </StatusPanel>
+      );
+    case 'NOT_FOUND':
+      return (
+        <StatusPanel icon={<AlertTriangle className="h-6 w-6" />} tone="neutral" title="Link not found" action={home}>
+          Check that you copied the entire link. Links that expired more than a week ago are removed completely.
+        </StatusPanel>
+      );
+    case 'RATE_LIMITED':
+      return (
+        <StatusPanel icon={<ShieldAlert className="h-6 w-6" />} tone="warning" title="Too many requests" action={<Button onClick={retry}>Try again</Button>}>
+          Please wait a moment before trying again.
+        </StatusPanel>
+      );
+    default:
+      return (
+        <StatusPanel icon={<AlertTriangle className="h-6 w-6" />} tone="danger" title="Couldn’t load this file" action={<Button onClick={retry}>Try again</Button>}>
+          {error.message}
+        </StatusPanel>
+      );
+  }
+}
