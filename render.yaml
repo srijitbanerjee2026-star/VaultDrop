@@ -28,3 +28,5 @@ services:
         sync: false # paste your Supabase connection string in the dashboard
       - key: DOWNLOAD_TICKET_SECRET
         generateValue: true
+      - key: CORS_ORIGIN
+        sync: false # only when the website is on Vercel: your Vercel URL, e.g. https://vaultdrop.vercel.app (leave empty otherwise)
