@@ -5,6 +5,7 @@ services:
     name: vaultdrop
     runtime: docker
     plan: starter
+    region: singapore # closest Render region to the Supabase database (ap-northeast-2)
     branch: main
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
