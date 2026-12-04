@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { validateShareToken } from '../token.js';
+import { generateShareToken, validateShareToken } from '../token.js';
 
 describe('Share Token Security Validation', () => {
   it('should accept a valid share token string', () => {
-    const validToken = 'abc123xyz-vault-token';
+    const validToken = generateShareToken();
     const result = validateShareToken(validToken);
 
     expect(result.success).toBe(true);

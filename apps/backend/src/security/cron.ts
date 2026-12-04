@@ -1,46 +1,19 @@
 import cron from 'node-cron';
-import { identifyStaleFiles, deleteLocalFile } from './cleanup.js';
+import type { CleanupService } from './cleanup.js';
 
-/**
- * Initializes the background cron job for automatic file cleanup.
- * @param fetchActiveFiles Function that fetches active database records.
- * @param markAsDeleted Function that updates database records to 'deleted'.
- * @param cronExpression Schedule expression (defaults to every 5 minutes).
- */
-export function initCleanupCron(
-  fetchActiveFiles: () => Promise<any[]>,
-  markAsDeleted: (ids: string[]) => Promise<void>,
-  cronExpression = '*/5 * * * *'
-) {
-  console.log(`[Cron Engine] File cleanup task scheduled with pattern: "${cronExpression}"`);
+/** Schedules the cleanup pipeline. Overlapping runs are prevented inside CleanupService.run(). */
+export function initCleanupCron(cleanup: CleanupService, cronExpression = '*/5 * * * *') {
+  if (!cron.validate(cronExpression)) throw new Error(`Invalid CLEANUP_CRON expression: "${cronExpression}"`);
+  console.log(`[cleanup] Scheduled with pattern "${cronExpression}"`);
 
   return cron.schedule(cronExpression, async () => {
-    console.log('[Cron Engine] Running scheduled cleanup scan...');
     try {
-      const records = await fetchActiveFiles();
-      const staleRecords = identifyStaleFiles(records);
-
-      if (staleRecords.length === 0) {
-        console.log('[Cron Engine] No stale files found. Scan complete.');
-        return;
+      const r = await cleanup.run();
+      if (r.claimed || r.markedExpired || r.failedDeletions || r.sweptOrphans || r.sweptTempFiles || r.purgedTombstones) {
+        console.log('[cleanup] Run complete:', JSON.stringify(r));
       }
-
-      console.log(`[Cron Engine] Found ${staleRecords.length} stale record(s). Cleaning up...`);
-      const deletedIds: string[] = [];
-
-      for (const record of staleRecords) {
-        const fileDeleted = await deleteLocalFile(record.filePath);
-        if (fileDeleted) {
-          deletedIds.push(record.id);
-        }
-      }
-
-      if (deletedIds.length > 0) {
-        await markAsDeleted(deletedIds);
-        console.log(`[Cron Engine] Successfully purged ${deletedIds.length} file(s) from disk and database.`);
-      }
-    } catch (error: any) {
-      console.error('[Cron Engine Error] Scheduled cleanup run failed:', error.message);
+    } catch (error) {
+      console.error('[cleanup] Run failed:', (error as Error).message);
     }
   });
 }

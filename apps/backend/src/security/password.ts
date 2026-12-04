@@ -1,17 +1,23 @@
 import bcrypt from 'bcrypt';
 
-const SALT_ROUNDS = 10;
+/** bcrypt work factor. 12 ≈ a few hundred ms per hash on typical hardware. */
+const SALT_ROUNDS = 12;
 
-/**
- * Hashes a plain text password using bcrypt.
- */
-export async function hashPassword(password: string): Promise<string> {
-  return await bcrypt.hash(password, SALT_ROUNDS);
+/** bcrypt only uses the first 72 bytes, so longer passwords are rejected rather than silently truncated. */
+export const PASSWORD_MIN_LENGTH = 4;
+export const PASSWORD_MAX_BYTES = 72;
+
+export function checkPasswordPolicy(password: string): string | null {
+  if (password.length < PASSWORD_MIN_LENGTH) return `Password must be at least ${PASSWORD_MIN_LENGTH} characters`;
+  if (Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_BYTES) return `Password must be at most ${PASSWORD_MAX_BYTES} bytes`;
+  return null;
 }
 
-/**
- * Compares a plain text password against a bcrypt hash.
- */
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, SALT_ROUNDS);
+}
+
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
-  return await bcrypt.compare(password, hash);
+  if (Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_BYTES) return false;
+  return bcrypt.compare(password, hash);
 }

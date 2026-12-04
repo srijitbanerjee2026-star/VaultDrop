@@ -6,7 +6,6 @@ describe('Access Control Service', () => {
   const mockValidFile: FileMetadata = {
     id: '1',
     shareToken: 'valid-token',
-    filePath: '/uploads/sample.txt',
     passwordHash: null,
     downloadCount: 0,
     maxDownloads: 3,

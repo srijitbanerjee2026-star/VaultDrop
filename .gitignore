@@ -20,3 +20,9 @@ build/
 Thumbs.db
 .vscode/*
 !.vscode/settings.json
+# Embedded development database (PGlite)
+/.data/
+apps/backend/.data/
+uploads/
+coverage/
+*.tsbuildinfo
