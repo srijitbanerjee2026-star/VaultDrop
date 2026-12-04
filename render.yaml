@@ -1,33 +1,38 @@
 # Render Blueprint: Dashboard → New → Blueprint → pick this repo.
-# Needs a paid instance type because persistent disks are not available on the free plan.
+# Free plan: uploaded files live in a private Supabase Storage bucket, so no Render disk is needed.
+# (Free services sleep after 15 idle minutes; the first request then takes ~30–60 s to wake them.)
 services:
   - type: web
     name: vaultdrop
     runtime: docker
-    plan: starter
-    region: singapore # closest Render region to the Supabase database (ap-northeast-2)
+    plan: free
+    region: singapore # closest Render region to the Supabase project (ap-northeast-2)
     branch: main
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
-    numInstances: 1 # local-disk storage + in-memory rate limits => exactly one instance
-    disk:
-      name: vaultdrop-data
-      mountPath: /data
-      sizeGB: 5
+    numInstances: 1 # in-memory rate limits => exactly one instance
     envVars:
       - key: NODE_ENV
         value: production
-      - key: UPLOAD_DIR
-        value: /data/uploads
       - key: DB_AUTO_MIGRATE
         value: 'true'
       - key: TRUST_PROXY
         value: '1'
+      - key: STORAGE_DRIVER
+        value: supabase
+      - key: SUPABASE_BUCKET
+        value: vaultdrop-files
       - key: MAX_FILE_SIZE_BYTES
-        value: '104857600'
+        value: '52428800' # 50 MB: Supabase free plan's per-file limit
+      - key: UPLOAD_DIR
+        value: /data/uploads # temp space for uploads in progress only
       - key: DATABASE_URL
-        sync: false # paste your Supabase connection string in the dashboard
+        sync: false # Supabase connection string (session pooler, port 5432)
+      - key: SUPABASE_URL
+        sync: false # e.g. https://<project-ref>.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false # Supabase secret key (sb_secret_...): server-side only
       - key: DOWNLOAD_TICKET_SECRET
         generateValue: true
       - key: CORS_ORIGIN
-        sync: false # only when the website is on Vercel: your Vercel URL, e.g. https://vaultdrop.vercel.app (leave empty otherwise)
+        sync: false # your Vercel URL, e.g. https://vaultdrop.vercel.app

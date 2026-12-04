@@ -6,12 +6,12 @@ import type { Database } from './db/client.js';
 import { cors, errorHandler, notFoundHandler, securityHeaders } from './middleware/http.js';
 import { createFilesRouter, type RateLimits } from './routes/files.js';
 import { FileRepository } from './services/fileRepository.js';
-import type { LocalStorage } from './storage/localStorage.js';
+import type { FileStorage } from './storage/types.js';
 
 export interface AppDeps {
   config: AppConfig;
   db: Database;
-  storage: LocalStorage;
+  storage: FileStorage;
   onRevoked?: () => void;
   limits?: Partial<RateLimits>;
 }

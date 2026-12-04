@@ -5,15 +5,19 @@ VaultDrop runs as **one Node.js server** that serves the API and the built websi
 | Need | Why | Provided by |
 | --- | --- | --- |
 | A long-running server (not serverless) | Streams uploads/downloads and runs the cleanup job every 5 minutes | Render / Railway / Fly.io / any VPS |
-| A **persistent disk** | Uploaded files live in `UPLOAD_DIR` | The host's disk/volume feature |
+| Somewhere to keep files | Uploaded files | **Supabase Storage** (private bucket, free tier: 1 GB, 50 MB per file) — or a persistent disk (`STORAGE_DRIVER=local`) |
 | PostgreSQL | Share records | **Supabase** (free tier is fine) |
 | HTTPS | Protects files and passwords in transit | Automatic on Render/Railway/Fly |
 
 > The **backend** can't run on Vercel or Netlify: serverless functions have no persistent disk, can't run the cleanup job, and cap request bodies at about 4.5 MB. The **website** can go on Vercel, though — see [Option B](#option-b--website-on-vercel-backend-on-render).
 >
-> **Database:** any PostgreSQL 14+ works (Supabase, Neon, Render Postgres, Railway, your own). Supabase is just a convenient hosted PostgreSQL; VaultDrop uses no Supabase-specific features.
+> **Database:** any PostgreSQL 14+ works (Supabase, Neon, Render Postgres, Railway, your own).
+>
+> **Files:** with `STORAGE_DRIVER=supabase` they go to a **private** Supabase Storage bucket that only the server can reach (with the secret key), so every download still passes VaultDrop's expiry, password and limit checks. This is what lets the whole stack run on free plans. With `STORAGE_DRIVER=local` they go to `UPLOAD_DIR`, which then must be a persistent disk.
 
-Run exactly **one instance**: files are on that instance's disk and rate-limit counters are in its memory.
+**All-free setup:** Vercel (website) + Render free plan (API) + Supabase free plan (database and files). Limits: the API sleeps after 15 idle minutes (first visit afterwards takes ~30–60 s), files are capped at 50 MB, and file deletion after expiry happens when the API is awake (expired links stop working on time regardless — that's checked on every request).
+
+Run exactly **one instance**: rate-limit counters are kept in memory.
 
 ---
 
@@ -36,15 +40,20 @@ Run exactly **one instance**: files are on that instance's disk and rate-limit c
 
 See [Pushing to GitHub](#pushing-to-github) below. Render deploys from the `main` branch.
 
-## Step 3 — Deploy on Render (recommended)
+## Step 3 — Deploy on Render (free plan)
 
 1. Sign in at https://render.com with GitHub.
-2. **New → Blueprint** → select the `VaultDrop` repository. Render reads `render.yaml` and proposes a web service with a 5 GB disk mounted at `/data`.
-3. When asked for `DATABASE_URL`, paste the Supabase string from Step 1. `DOWNLOAD_TICKET_SECRET` is generated automatically.
+2. **New → Blueprint** → select the `VaultDrop` repository. Render reads `render.yaml`: a free web service in Singapore, files in Supabase Storage.
+3. Fill in the secrets it asks for:
+   - `DATABASE_URL` — the Supabase connection string from Step 1.
+   - `SUPABASE_URL` — `https://<project-ref>.supabase.co` (Supabase → Project Settings → API).
+   - `SUPABASE_SERVICE_ROLE_KEY` — Supabase → Project Settings → **API Keys** → *Secret keys* (`sb_secret_…`). Server-only; never put it in the website.
+   - `CORS_ORIGIN` — leave empty for now; set it to the Vercel URL once the website is deployed (Option B).
+   `DOWNLOAD_TICKET_SECRET` is generated automatically. The private bucket `vaultdrop-files` is created on first start.
 4. Click **Apply**. The first build takes a few minutes.
-5. When it shows **Live**, open `https://<your-service>.onrender.com/api/health` → `{"status":"ok",...}`, then open the site.
+5. When it shows **Live**, open `https://<your-service>.onrender.com/api/health` → `{"status":"ok",...}`.
 
-Persistent disks need a paid instance (Render "Starter"). On the free plan the disk is wiped on every deploy and restart, so uploaded files would be lost.
+To keep files on a disk instead, set `plan: starter`, add a `disk` mounted at `/data`, and set `STORAGE_DRIVER=local` (disks need a paid instance).
 
 ### Alternatives
 
@@ -64,7 +73,7 @@ Persistent disks need a paid instance (Render "Starter"). On the free plan the d
 
 ## Option B — website on Vercel, backend on Render
 
-The website is static, so Vercel can host it. The API still runs on Render (Step 3), because it needs a disk and a long-running process.
+The website is static, so Vercel can host it. The API still runs on Render (Step 3), because it streams large uploads and runs the cleanup job.
 
 1. **Deploy the backend first** (Steps 1–3). Note its URL, e.g. `https://vaultdrop.onrender.com`, and check `https://vaultdrop.onrender.com/api/health`.
 2. **Import the repo on Vercel:** https://vercel.com/new → pick `VaultDrop`.
@@ -84,10 +93,14 @@ The website is static, so Vercel can host it. The API still runs on Render (Step
 | `NODE_ENV` | yes | `production` (set in the image) |
 | `DATABASE_URL` | **yes** | Supabase connection string |
 | `DOWNLOAD_TICKET_SECRET` | **yes** | 32+ random characters: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
-| `UPLOAD_DIR` | yes | A path on the persistent disk, e.g. `/data/uploads` (set in the image) |
+| `UPLOAD_DIR` | yes | Temp space for uploads in progress (and the files themselves with `STORAGE_DRIVER=local`); `/data/uploads` in the image |
+| `STORAGE_DRIVER` | no | `supabase` or `local`; defaults to `supabase` when `SUPABASE_URL` is set |
+| `SUPABASE_URL` | with Supabase Storage | `https://<project-ref>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | with Supabase Storage | Secret key (`sb_secret_…`) — server-only |
+| `SUPABASE_BUCKET` | no | Default `vaultdrop-files`; created private if missing |
 | `DB_AUTO_MIGRATE` | no | `true` applies migrations on start (set in the image) |
 | `TRUST_PROXY` | behind a proxy | `1` on Render/Railway/Fly so rate limits see real client IPs |
-| `MAX_FILE_SIZE_BYTES` | no | Default 104857600 (100 MB) |
+| `MAX_FILE_SIZE_BYTES` | no | Default 104857600 (100 MB); use 52428800 (50 MB) on Supabase's free plan |
 | `MAX_DOWNLOADS_LIMIT` | no | Default 100 |
 | `CORS_ORIGIN` | only with Vercel | The website's URL, e.g. `https://vaultdrop.vercel.app` (Option B) |
 | `CLEANUP_CRON` | no | Default `*/5 * * * *` |

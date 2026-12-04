@@ -40,6 +40,7 @@ export async function createTestContext(opts: { limits?: Partial<RateLimits>; co
     corsOrigins: [],
     trustProxy: false,
     cleanupCron: '*/5 * * * *',
+    storage: { driver: 'local' },
     ...opts.config,
   };
 
