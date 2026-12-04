@@ -4,6 +4,8 @@ import { connectDatabase } from './db/client.js';
 import { CleanupService } from './security/cleanup.js';
 import { initCleanupCron } from './security/cron.js';
 import { LocalStorage } from './storage/localStorage.js';
+import { SupabaseStorage } from './storage/supabaseStorage.js';
+import type { FileStorage } from './storage/types.js';
 
 loadEnvFile();
 const config = loadConfig();
@@ -17,8 +19,18 @@ if (handle.kind === 'pglite') {
   await handle.migrate();
 }
 
-const storage = new LocalStorage(config.uploadDir);
+const storage: FileStorage =
+  config.storage.driver === 'supabase'
+    ? new SupabaseStorage({
+        url: config.storage.url,
+        serviceKey: config.storage.serviceKey,
+        bucket: config.storage.bucket,
+        tmpRoot: config.uploadDir,
+        fileSizeLimitBytes: config.maxFileSizeBytes,
+      })
+    : new LocalStorage(config.uploadDir);
 await storage.init();
+console.log(`[storage] Files are stored in ${storage.description}`);
 
 const cleanup = new CleanupService(handle.db, storage);
 const task = initCleanupCron(cleanup, config.cleanupCron);

@@ -1,7 +1,7 @@
 import { and, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { files } from '../db/schema.js';
-import type { LocalStorage } from '../storage/localStorage.js';
+import type { FileStorage } from '../storage/types.js';
 
 export interface CleanupOptions {
   /** A download that started longer ago than this is assumed dead (e.g. process crash) and no longer blocks deletion. */
@@ -53,7 +53,7 @@ export class CleanupService {
 
   constructor(
     private readonly db: Database,
-    private readonly storage: LocalStorage,
+    private readonly storage: FileStorage,
     opts: Partial<CleanupOptions> = {},
   ) {
     this.opts = { ...DEFAULT_CLEANUP_OPTIONS, ...opts };
@@ -148,8 +148,9 @@ export class CleanupService {
 
   /** Committed files on disk that no live row references (e.g. crash between file commit and DB insert). */
   private async sweepOrphans(now: Date): Promise<number> {
-    const keys = await this.storage.listKeys();
-    if (keys.length === 0) return 0;
+    const entries = await this.storage.listCommitted();
+    if (entries.length === 0) return 0;
+    const keys = entries.map((e) => e.key);
     const referenced = new Set<string>();
     for (let i = 0; i < keys.length; i += 500) {
       const chunk = keys.slice(i, i + 500);
@@ -160,10 +161,9 @@ export class CleanupService {
       rows.forEach((r) => referenced.add(r.key));
     }
     let removed = 0;
-    for (const key of keys) {
+    for (const { key, mtimeMs } of entries) {
       if (referenced.has(key)) continue;
-      const mtime = await this.storage.mtimeMs(key);
-      if (mtime !== null && now.getTime() - mtime > this.opts.orphanGraceMs && (await this.storage.remove(key))) removed++;
+      if (now.getTime() - mtimeMs > this.opts.orphanGraceMs && (await this.storage.remove(key))) removed++;
     }
     return removed;
   }

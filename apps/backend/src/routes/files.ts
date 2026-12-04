@@ -14,12 +14,12 @@ import { checkPasswordPolicy, hashPassword } from '../security/password.js';
 import { createDownloadTicket, verifyDownloadTicket } from '../security/ticket.js';
 import { generateManageToken, generateShareToken, hashManageToken, isTokenShaped, verifyManageToken } from '../security/token.js';
 import type { FileRepository } from '../services/fileRepository.js';
-import type { LocalStorage } from '../storage/localStorage.js';
+import type { FileStorage } from '../storage/types.js';
 
 export interface FilesRouterDeps {
   config: AppConfig;
   repo: FileRepository;
-  storage: LocalStorage;
+  storage: FileStorage;
   /** Called after a revoke so the file can be removed promptly instead of waiting for the next cron tick. */
   onRevoked?: () => void;
   limits?: Partial<RateLimits>;
@@ -315,8 +315,11 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
         }
       };
 
-      const stat = await storage.stat(row.storageKey).catch(() => null);
-      if (!stat) {
+      const stored = await storage.openRead(row.storageKey).catch((err: Error) => {
+        console.error(`[download] Could not open stored file for record ${row.id}: ${err.message}`);
+        return null;
+      });
+      if (!stored) {
         await settle(false);
         console.error(`[download] Stored file missing for record ${row.id}`);
         throw errors.expired();
@@ -324,12 +327,12 @@ export function createFilesRouter(deps: FilesRouterDeps): Router {
 
       res.status(200);
       res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Content-Length', String(stored.size));
       res.setHeader('Content-Disposition', contentDisposition(row.originalName));
       res.setHeader('Accept-Ranges', 'none');
 
       try {
-        await pipeline(storage.createReadStream(row.storageKey), res);
+        await pipeline(stored.stream, res);
         // Every byte was handed to the socket. (A client that drops after this point still counts.)
         await settle(true);
       } catch {

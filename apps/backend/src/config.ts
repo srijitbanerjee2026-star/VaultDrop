@@ -37,7 +37,20 @@ const envSchema = z.object({
   TRUST_PROXY: z.string().optional(),
   CLEANUP_CRON: z.string().default('*/5 * * * *'),
   STATIC_DIR: z.string().optional(),
+  STORAGE_DRIVER: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.enum(['local', 'supabase']).optional()),
+  SUPABASE_URL: z.string().trim().optional().transform((v) => (v ? v : undefined)),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().trim().optional().transform((v) => (v ? v : undefined)),
+  SUPABASE_BUCKET: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9_-]{1,62}$/, 'lowercase letters, digits, - and _ only')
+    .default('vaultdrop-files'),
 });
+
+/** Where uploaded files are kept: the local disk (UPLOAD_DIR) or a private Supabase Storage bucket. */
+export type StorageConfig =
+  | { driver: 'local' }
+  | { driver: 'supabase'; url: string; serviceKey: string; bucket: string };
 
 export interface AppConfig {
   nodeEnv: 'development' | 'production' | 'test';
@@ -53,6 +66,7 @@ export interface AppConfig {
   trustProxy: string | number | boolean;
   cleanupCron: string;
   staticDir?: string;
+  storage: StorageConfig;
 }
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -90,6 +104,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('DATABASE_URL is required in production (the embedded PGlite database is for local development only)');
   }
 
+  // Supabase Storage is used when chosen explicitly, or by default when its URL is configured.
+  const driver = e.STORAGE_DRIVER ?? (e.SUPABASE_URL ? 'supabase' : 'local');
+  let storage: StorageConfig = { driver: 'local' };
+  if (driver === 'supabase') {
+    if (!e.SUPABASE_URL || !e.SUPABASE_SERVICE_ROLE_KEY) {
+      throw new Error('Supabase Storage needs both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
+    }
+    let url: URL;
+    try {
+      url = new URL(e.SUPABASE_URL);
+    } catch {
+      throw new Error('SUPABASE_URL must be the project URL, e.g. https://abcd.supabase.co');
+    }
+    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
+      throw new Error('SUPABASE_URL must use https');
+    }
+    storage = { driver: 'supabase', url: url.origin, serviceKey: e.SUPABASE_SERVICE_ROLE_KEY, bucket: e.SUPABASE_BUCKET };
+  }
+
   const defaultStatic = path.resolve(repoRoot, 'apps', 'frontend', 'dist');
   // The built frontend is served only in production (or when STATIC_DIR is set explicitly). In development the
   // UI runs on Vite at :3000; serving a stale dist/ build from :4000 would show an outdated interface.
@@ -113,6 +146,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     trustProxy: parseTrustProxy(e.TRUST_PROXY),
     cleanupCron: e.CLEANUP_CRON,
     staticDir,
+    storage,
   };
 }
 

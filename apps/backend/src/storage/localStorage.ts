@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import type { FileStorage, StoredEntry, StoredFile } from './types.js';
 
 const STORAGE_KEY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -14,8 +15,9 @@ export class StoragePathError extends Error {}
  *   <root>/<uuid>        committed files
  *   <root>/.tmp/<name>   in-progress uploads (never seen by cleanup's DB-driven deletion)
  */
-export class LocalStorage {
+export class LocalStorage implements FileStorage {
   readonly root: string;
+  readonly description = 'local disk';
   readonly tmpDir: string;
 
   constructor(root: string) {
@@ -63,6 +65,11 @@ export class LocalStorage {
     return fs.createReadStream(this.pathFor(key));
   }
 
+  async openRead(key: string): Promise<StoredFile | null> {
+    const st = await this.stat(key);
+    return st ? { stream: this.createReadStream(key), size: st.size } : null;
+  }
+
   /** Delete a committed file. Already-missing counts as success. Returns false on any other failure. */
   async remove(key: string): Promise<boolean> {
     return removeQuietly(this.pathFor(key));
@@ -93,6 +100,15 @@ export class LocalStorage {
       }
     }
     return removed;
+  }
+
+  async listCommitted(): Promise<StoredEntry[]> {
+    const out: StoredEntry[] = [];
+    for (const key of await this.listKeys()) {
+      const mtimeMs = await this.mtimeMs(key);
+      if (mtimeMs !== null) out.push({ key, mtimeMs });
+    }
+    return out;
   }
 
   async mtimeMs(key: string): Promise<number | null> {
