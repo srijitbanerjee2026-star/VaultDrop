@@ -9,7 +9,9 @@ VaultDrop runs as **one Node.js server** that serves the API and the built websi
 | PostgreSQL | Share records | **Supabase** (free tier is fine) |
 | HTTPS | Protects files and passwords in transit | Automatic on Render/Railway/Fly |
 
-> Vercel and Netlify are **not** suitable: serverless functions have no persistent disk and can't run the cleanup job.
+> The **backend** can't run on Vercel or Netlify: serverless functions have no persistent disk, can't run the cleanup job, and cap request bodies at about 4.5 MB. The **website** can go on Vercel, though — see [Option B](#option-b--website-on-vercel-backend-on-render).
+>
+> **Database:** any PostgreSQL 14+ works (Supabase, Neon, Render Postgres, Railway, your own). Supabase is just a convenient hosted PostgreSQL; VaultDrop uses no Supabase-specific features.
 
 Run exactly **one instance**: files are on that instance's disk and rate-limit counters are in its memory.
 
@@ -60,6 +62,21 @@ Persistent disks need a paid instance (Render "Starter"). On the free plan the d
   ```
   Put Caddy or nginx in front for HTTPS, and raise the proxy's request-body limit above `MAX_FILE_SIZE_BYTES` (nginx: `client_max_body_size 110m;`).
 
+## Option B — website on Vercel, backend on Render
+
+The website is static, so Vercel can host it. The API still runs on Render (Step 3), because it needs a disk and a long-running process.
+
+1. **Deploy the backend first** (Steps 1–3). Note its URL, e.g. `https://vaultdrop.onrender.com`, and check `https://vaultdrop.onrender.com/api/health`.
+2. **Import the repo on Vercel:** https://vercel.com/new → pick `VaultDrop`.
+   - **Root Directory:** `apps/frontend` (click *Edit*). Vercel detects Vite; `apps/frontend/vercel.json` sets the build, the page routing and security headers.
+   - **Production branch:** `main`.
+   - **Environment variable:** `VITE_API_BASE_URL` = your Render URL, no trailing slash (e.g. `https://vaultdrop.onrender.com`).
+   - Click **Deploy**. You get a URL like `https://vaultdrop.vercel.app`.
+3. **Allow the website to call the API:** in Render → your service → **Environment**, set `CORS_ORIGIN` = your Vercel URL exactly (e.g. `https://vaultdrop.vercel.app`; several can be comma-separated). Save; Render redeploys.
+4. Open the Vercel URL and run the checks in Step 4. Share links use the Vercel address; downloads stream straight from Render.
+
+`VITE_API_BASE_URL` is baked in at build time — after changing it, redeploy on Vercel. Preview deployments get their own URLs; add them to `CORS_ORIGIN` if you want them to work against the production API.
+
 ## Environment variables (production)
 
 | Variable | Required | Value |
@@ -72,6 +89,7 @@ Persistent disks need a paid instance (Render "Starter"). On the free plan the d
 | `TRUST_PROXY` | behind a proxy | `1` on Render/Railway/Fly so rate limits see real client IPs |
 | `MAX_FILE_SIZE_BYTES` | no | Default 104857600 (100 MB) |
 | `MAX_DOWNLOADS_LIMIT` | no | Default 100 |
+| `CORS_ORIGIN` | only with Vercel | The website's URL, e.g. `https://vaultdrop.vercel.app` (Option B) |
 | `CLEANUP_CRON` | no | Default `*/5 * * * *` |
 
 ## Step 4 — Check every feature on the live site

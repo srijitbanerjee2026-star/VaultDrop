@@ -385,3 +385,30 @@ describe('public config', () => {
     });
   });
 });
+
+describe('cross-origin frontend (CORS_ORIGIN)', () => {
+  it('allows only the configured frontend origin', async () => {
+    const cors = await createTestContext({ config: { corsOrigins: ['https://vaultdrop.vercel.app'] } });
+    try {
+      const pre = await request(cors.app)
+        .options('/api/files')
+        .set('Origin', 'https://vaultdrop.vercel.app')
+        .set('Access-Control-Request-Method', 'POST');
+      expect(pre.status).toBeLessThan(300);
+      expect(pre.headers['access-control-allow-origin']).toBe('https://vaultdrop.vercel.app');
+
+      const ok = await request(cors.app).get('/api/config').set('Origin', 'https://vaultdrop.vercel.app');
+      expect(ok.headers['access-control-allow-origin']).toBe('https://vaultdrop.vercel.app');
+
+      const other = await request(cors.app).get('/api/config').set('Origin', 'https://evil.example');
+      expect(other.headers['access-control-allow-origin']).toBeUndefined();
+    } finally {
+      await cors.close();
+    }
+  });
+
+  it('sends no CORS headers when CORS_ORIGIN is unset', async () => {
+    const res = await request(ctx.app).get('/api/config').set('Origin', 'https://vaultdrop.vercel.app');
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});
